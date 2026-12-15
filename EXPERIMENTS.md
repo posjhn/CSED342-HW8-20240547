@@ -71,3 +71,17 @@ tokens instead of on two independent absolute positions. It also removes the
 | :--- | ---: | ---: |
 | Pre-LN, learned positions | 5.408 | 4,902,912 |
 | Pre-LN, RoPE | **5.216** | 4,870,144 |
+
+## 5. Dropout
+
+With only about 3 passes over the training data in 5,000 steps, the model is
+not overfitting: the training loss at the end (about 1.59-1.73) is close to the
+validation NLL (ln 5.05 = 1.62). Dropout then mostly slows learning.
+
+| Run | Dropout | Val PPL |
+| :--- | ---: | ---: |
+| Pre-LN, learned positions | 0.1 | 5.408 |
+| Pre-LN, learned positions | 0.05 | 5.220 |
+| Pre-LN, learned positions | 0.0 | 5.091 |
+| Pre-LN, RoPE | 0.1 | 5.216 |
+| Pre-LN, RoPE | 0.0 | **5.051** |
