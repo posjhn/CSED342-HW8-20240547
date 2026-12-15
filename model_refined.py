@@ -80,11 +80,20 @@ class Block(nn.Module):
         self.attn = CausalSelfAttention(config)
         self.ln_2 = nn.LayerNorm(config.n_embd, eps=1e-5)
         self.mlp = MLP(config)
+        self.pre_norm = config.norm == "pre"
 
     def forward(self, x):
-        """Transformer block."""
-        x = self.ln_1(x + self.attn(x))
-        x = self.ln_2(x + self.mlp(x))
+        """Transformer block.
+        post: x = LN(x + Sublayer(x))  (lecture / original Transformer)
+        pre:  x = x + Sublayer(LN(x))  (GPT-2; keeps an identity path through
+              the residual stream, which eases optimization)
+        """
+        if self.pre_norm:
+            x = x + self.attn(self.ln_1(x))
+            x = x + self.mlp(self.ln_2(x))
+        else:
+            x = self.ln_1(x + self.attn(x))
+            x = self.ln_2(x + self.mlp(x))
         return x
 
 
@@ -96,6 +105,8 @@ class GPT(nn.Module):
         self.wpe = nn.Embedding(config.block_size, config.n_embd)
         self.drop = nn.Dropout(config.dropout)
         self.blocks = nn.ModuleList([Block(config) for _ in range(config.n_layer)])
+        # Pre-LN leaves the residual stream unnormalized, so add a final LayerNorm.
+        self.ln_f = nn.LayerNorm(config.n_embd, eps=1e-5) if config.norm == "pre" else None
         # Unembedding: map each embedding to scores for the vocabulary.
         self.lm_head = nn.Linear(config.n_embd, config.vocab_size, bias=False)
         self.apply(self._init_weights)
@@ -122,6 +133,8 @@ class GPT(nn.Module):
         x = self.drop(token_embeddings + position_embeddings)
         for block in self.blocks:
             x = block(x)
+        if self.ln_f is not None:
+            x = self.ln_f(x)
         return self.lm_head(x)
 
     def num_parameters(self):
