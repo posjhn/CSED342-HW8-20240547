@@ -117,3 +117,22 @@ but not the parameter count.
 
 Sixteen heads of size 16 are consistently worse; 4 and 8 heads are tied within
 noise. The baseline's 8 heads are kept.
+
+## 8. Depth versus width (not adopted)
+
+Same recipe (Pre-LN, RoPE, dropout 0, lr 2e-3), different shapes under 5M
+parameters; head size is `n_embd / 8` and must be even for RoPE.
+
+| Layers x width | Val PPL | Params | Train time |
+| :--- | ---: | ---: | ---: |
+| 4 x 304 | 5.004 | 4,608,032 | 79 s |
+| 5 x 272 | 5.028 | 4,596,528 | 75 s |
+| 6 x 256 (current, 3 seeds) | **5.015 ± 0.043** | 4,870,144 | 88 s |
+| 7 x 240 (3 seeds) | 4.971 / 5.096 / 5.004 = 5.024 ± 0.065 | 4,983,600 | 107 s |
+| 8 x 224 | 5.009 | 4,955,328 | 133 s |
+| 10 x 192 | 5.078 | 4,547,328 | 140 s |
+
+All shapes from 4 to 8 layers land within the seed noise of each other, so at
+this parameter count and token budget the shape matters much less than the
+training recipe. The 6 x 256 shape is kept (fewer parameters than 7 x 240 and
+faster to train).
