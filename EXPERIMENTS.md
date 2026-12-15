@@ -85,3 +85,35 @@ validation NLL (ln 5.05 = 1.62). Dropout then mostly slows learning.
 | Pre-LN, learned positions | 0.0 | 5.091 |
 | Pre-LN, RoPE | 0.1 | 5.216 |
 | Pre-LN, RoPE | 0.0 | **5.051** |
+
+## 6. SwiGLU FeedForward (not adopted)
+
+SwiGLU (Shazeer, 2020) replaces `W2 GELU(W1 x)` with `W2 (SiLU(Wg x) * (Wu x))`.
+The hidden size is set to 684 (about 8/3 x 256) so the gated MLP has the same
+number of weights as the 4 x 256 GELU MLP. Single runs differed by less than
+the seed noise, so both were repeated with three seeds (2026 / 1 / 2):
+
+| Run (Pre-LN, RoPE, dropout 0) | Val PPL per seed | Mean ± sd | Params |
+| :--- | :--- | ---: | ---: |
+| GELU MLP | 5.051 / 4.967 / 5.028 | **5.015 ± 0.043** | 4,870,144 |
+| SwiGLU MLP | 5.022 / 5.023 / 5.005 | 5.017 ± 0.010 | 4,868,608 |
+
+No measurable gain at this size and budget, so the GELU MLP is kept. The code
+remains available with `--set mlp=swiglu`.
+
+## 7. Number of attention heads (not adopted)
+
+The head count changes how the 256 dimensions are split (head size 64 / 32 / 16)
+but not the parameter count.
+
+| Run | Heads | Val PPL | Params |
+| :--- | ---: | ---: | ---: |
+| Pre-LN, learned positions, dropout 0.1 | 4 | 5.451 | 4,902,912 |
+| Pre-LN, learned positions, dropout 0.1 | 8 | **5.408** | 4,902,912 |
+| Pre-LN, learned positions, dropout 0.1 | 16 | 5.542 | 4,902,912 |
+| Pre-LN, RoPE, dropout 0 | 4 (3 seeds) | 5.012 / 5.099 / 5.004 = 5.038 ± 0.053 | 4,870,144 |
+| Pre-LN, RoPE, dropout 0 | 8 (3 seeds) | **5.015 ± 0.043** | 4,870,144 |
+| Pre-LN, RoPE, dropout 0 | 16 | 5.069 | 4,870,144 |
+
+Sixteen heads of size 16 are consistently worse; 4 and 8 heads are tied within
+noise. The baseline's 8 heads are kept.
