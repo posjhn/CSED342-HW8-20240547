@@ -1,0 +1,73 @@
+# Problem 3 experiment log
+
+All runs use the same data, fixed BPE tokenizer (512 tokens), context length 128,
+batch size 16 and 5,000 training steps, so every model sees the same number of
+training tokens (10.24M, about 3 passes over the 3.46M-token training split).
+Validation PPL is the best value selected by `train.py` (it was always the last
+step, 5,000). Seed 2026 unless noted. Hardware: RTX 4060 Ti, about 75-90 s per run.
+
+Seed noise: the baseline trained with seeds 2026 / 1 / 2 gives val PPL
+8.177 / 8.081 / 8.195 (spread about ±0.06), so differences smaller than about
+0.1 PPL should not be read as real.
+
+Variants are trained without editing files via `scripts/run_variant.py`, which
+overrides fields of `model_refined_config.GPTConfig`, for example:
+
+```bash
+python scripts/run_variant.py --set norm=post -- --config configs/refined.json --out runs/p3/post_ln
+```
+
+## 1. Starting point
+
+| Run | Val PPL | Params |
+| :--- | ---: | ---: |
+| Baseline (`model.py`, seed 2026) | 8.177 | 4,902,400 |
+| Baseline, seed 1 | 8.081 | 4,902,400 |
+| Baseline, seed 2 | 8.195 | 4,902,400 |
+| `model_refined.py` copy of baseline | 8.177 | 4,902,400 |
+
+## 2. Pre-LN instead of Post-LN
+
+Post-LN (`x = LN(x + f(x))`) puts a LayerNorm on the residual path, so gradients
+to early layers pass through every normalization. Pre-LN (`x = x + f(LN(x))`,
+plus a final LayerNorm) keeps an identity residual path (Xiong et al., 2020).
+
+| Run | lr | Val PPL | Params |
+| :--- | ---: | ---: | ---: |
+| Post-LN (baseline) | 3e-4 | 8.177 | 4,902,400 |
+| Post-LN | 6e-4 | 6.244 | 4,902,400 |
+| Post-LN | 1e-3 | 140.6 (collapsed) | 4,902,400 |
+| Pre-LN | 3e-4 | 6.859 | 4,902,912 |
+
+The Post-LN run at lr 1e-3 fell to PPL about 185 (near a unigram model) within
+500 steps and never recovered.
+
+## 3. Learning rate and warmup (Pre-LN)
+
+The baseline validation PPL was still falling at step 5,000, so the model is
+under-trained for this budget and a larger step size should help.
+
+| lr | warmup | Val PPL |
+| ---: | ---: | ---: |
+| 3e-4 | 50 | 6.859 |
+| 6e-4 | 50 | 5.973 |
+| 1e-3 | 50 | 5.621 |
+| 2e-3 | 50 | 5.444 |
+| 3e-3 | 50 | 5.479 |
+| 4e-3 | 50 | 5.664 |
+| 2e-3 | 200 | **5.408** |
+| 3e-3 | 200 | 5.455 |
+
+Chosen: lr 2e-3, warmup 200 (`configs/refined.json`).
+
+## 4. Rotary position embedding (RoPE)
+
+RoPE (Su et al., 2021) rotates each query/key pair by an angle proportional to
+its position, so the attention score depends on the relative offset between two
+tokens instead of on two independent absolute positions. It also removes the
+128 x 256 learned position table (-32,768 parameters).
+
+| Run | Val PPL | Params |
+| :--- | ---: | ---: |
+| Pre-LN, learned positions | 5.408 | 4,902,912 |
+| Pre-LN, RoPE | **5.216** | 4,870,144 |
