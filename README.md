@@ -153,8 +153,37 @@ Keep the optional model within 5M parameters and use the same dataset and evalua
 
 | Method / change (optional) | Validation PPL ↓ | Parameters |
 | :--- | ---: | ---: |
-| Baseline (Problem 2) | [TODO] | [TODO] |
-| Your experiment | [TODO] | [TODO] |
+| Baseline (Problem 2) | 8.177 | 4,902,400 |
+| + Pre-LN | 6.859 | 4,902,912 |
+| + learning rate 2e-3, warmup 200 | 5.408 | 4,902,912 |
+| + RoPE instead of learned positions | 5.216 | 4,870,144 |
+| + dropout 0 | 5.051 | 4,870,144 |
+| Post-LN again (fair warmup) — **final** | **4.877** | **4,869,632** |
+| Final, 3 seeds (2026 / 1 / 2) | 4.904 ± 0.028 | 4,869,632 |
+| SwiGLU MLP (not adopted, 3 seeds, Pre-LN) | 5.017 ± 0.010 | 4,868,608 |
+| 4 / 16 heads (not adopted, Pre-LN) | 5.038 ± 0.053 / 5.069 | 4,870,144 |
+| Depth/width 4x304 … 10x192 (not adopted, Pre-LN) | 5.00 – 5.08 | 4.55M – 4.98M |
+
+Final refined model (`runs/refinement/best.pt`): **validation PPL 4.877, test PPL 4.844, 4,869,632 parameters** (baseline: 8.177 / 8.039 / 4,902,400). It uses Post-LN blocks, rotary position embeddings, no dropout, the GELU MLP, 6 layers × 256 × 8 heads, and lr 2e-3 with a 200-step warmup. Batch size (16), training steps (5,000), data, tokenizer and context length are unchanged. Baseline seed noise is about ±0.06 PPL. See [EXPERIMENTS.md](EXPERIMENTS.md) for every run, the reasons for each change, the diagnosis of the Post-LN collapse, a leave-one-out check and references.
+
+Commands for the final refined model:
+
+```bash
+python train.py --module model_refined --config configs/refined.json --out runs/refinement --device auto
+python evaluate.py --module model_refined --checkpoint runs/refinement/best.pt --split val
+python evaluate.py --module model_refined --checkpoint runs/refinement/best.pt --split test
+python sample.py --checkpoint runs/refinement/best.pt --prompt "Once upon a time"
+```
+
+Other variants are trained with `scripts/run_variant.py`, which overrides `GPTConfig` fields without editing files, e.g. `python scripts/run_variant.py --set mlp=swiglu -- --config configs/refined.json --out runs/p3/swiglu`.
+
+Generated sample from the final model (same sampling settings as the baseline):
+
+> Once upon a time there was a girl called Daisy. Daisy was very happy and always made sure to always remember to smile on her face when she felt a little curious.
+>
+> One day, Daisy had a show, she saw a beautiful fence. She picked it up and showed it to Daisy.
+>
+> When Daisy was tired, she saw a fierce fr
 
 Add rows as needed if you attempt this problem; otherwise, you may omit this table. Make a separate, meaningful commit for each improvement or experiment, and push your changes to GitHub as you work.
 
