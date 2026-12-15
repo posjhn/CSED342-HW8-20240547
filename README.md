@@ -16,7 +16,27 @@ Complete this table after training the baseline model (Problem 2). Include the s
 
 | Model | Validation PPL ↓ | Test PPL ↓ | Parameters |
 | :--- | ---: | ---: | ---: |
-| Baseline (Problem 2) | [TODO] | [TODO] | [TODO] |
+| Baseline (Problem 2) | 8.177 | 8.039 | 4,902,400 |
+
+Trained on an NVIDIA GeForce RTX 4060 Ti (8 GB) with Python 3.12 and PyTorch 2.14.1 (CUDA 12.6), using the provided settings (batch size 16, 5,000 steps, seed 2026). The best checkpoint is from step 5,000. All 8 provided unit tests pass.
+
+Commands used (from the repository root):
+
+```bash
+python -m unittest discover -s tests -v
+python train.py --out runs/baseline --device auto
+python evaluate.py --checkpoint runs/baseline/best.pt --split val
+python evaluate.py --checkpoint runs/baseline/best.pt --split test
+python sample.py --checkpoint runs/baseline/best.pt --prompt "Once upon a time"
+```
+
+Generated sample (default settings: temperature 0.8, top-k 40, 128 new tokens, seed 2026):
+
+> Once upon a time there was a girl named Lily. She was always playing with her toys with her mommy. Every day she would take a mistake a pictures, and it looked at her foot.
+>
+> One day, Lily saw a big ball in her best friend. She wanted to go find her trees, but she found it inside. She came out of the cat. She saw Timmy's picky in the ground. Spot looked for Ben.
+>
+> "No,
 
 **Report:** [Final report PDF](report/final_report.pdf) (create the `report/` directory yourself).
 
