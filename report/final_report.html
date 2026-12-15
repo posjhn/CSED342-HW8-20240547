@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CSED342 Assignment 8 Report — 20240547</title>
+<style>
+  @page { size: A4; margin: 17mm 17mm 17mm 17mm; }
+  body { font-family: "Cambria", "Georgia", serif; font-size: 10.2pt; line-height: 1.38; color: #111; }
+  h1 { font-size: 16pt; text-align: center; margin: 0 0 2pt 0; }
+  .sub { text-align: center; font-size: 10pt; margin-bottom: 10pt; color: #333; }
+  h2 { font-size: 12.5pt; border-bottom: 1px solid #999; padding-bottom: 2pt; margin: 14pt 0 5pt 0; }
+  h3 { font-size: 10.8pt; margin: 9pt 0 3pt 0; }
+  p { margin: 3pt 0 5pt 0; text-align: justify; }
+  ul, ol { margin: 2pt 0 5pt 0; padding-left: 18pt; }
+  li { margin: 1pt 0; }
+  table { page-break-inside: avoid; border-collapse: collapse; margin: 5pt auto 7pt auto; font-size: 9.2pt; }
+  th, td { border-top: 1px solid #bbb; border-bottom: 1px solid #bbb; padding: 2pt 7pt; }
+  th { background: #f0f0f0; }
+  td.n, th.n { text-align: right; }
+  caption { caption-side: bottom; font-size: 8.8pt; color: #333; padding-top: 3pt; }
+  code, pre { font-family: "Consolas", monospace; font-size: 8.7pt; }
+  pre { background: #f6f6f6; border: 1px solid #ddd; padding: 4pt 6pt; margin: 4pt 0 6pt 0; white-space: pre-wrap; }
+  .eq { text-align: center; margin: 5pt 0; font-style: italic; }
+  .frac { display: inline-block; vertical-align: middle; text-align: center; }
+  .frac > span { display: block; padding: 0 2pt; }
+  .frac > span.den { border-top: 1px solid #111; }
+  figure { margin: 6pt 0; text-align: center; page-break-inside: avoid; }
+  figure img { width: 82%; }
+  figcaption { font-size: 8.8pt; color: #333; }
+  .mask td { text-align: center; width: 38pt; }
+  .yes { background: #dff0d8; }
+  .no { background: #f2dede; color: #888; }
+  blockquote { margin: 4pt 14pt; padding: 3pt 8pt; border-left: 3px solid #bbb; font-size: 9.3pt; background: #fafafa; }
+  .refs li { font-size: 9.2pt; }
+  .pb { page-break-before: always; }
+</style>
+</head>
+<body>
+
+<h1>Assignment 8: Implementing a GPT Language Model</h1>
+<div class="sub">CSED342 Artificial Intelligence &nbsp;·&nbsp; Student ID 20240547<br>Repository: <code>https://github.com/posjhn/CSED342-HW8-20240547</code></div>
+
+<!-- ===================================================================== -->
+<h2>Problem 1. Understanding Transformer</h2>
+
+<h3>1a. Self-attention</h3>
+<p>Self-attention lets every token build a new representation of itself by collecting information
+from the other tokens in the same sequence. Each input vector <i>x<sub>i</sub></i> is mapped by three
+learned linear layers to three vectors that play different roles:</p>
+<ul>
+  <li><b>Query</b> <i>q<sub>i</sub> = x<sub>i</sub>W<sub>Q</sub></i>: what token <i>i</i> is looking for
+  (“which other tokens are relevant to me?”).</li>
+  <li><b>Key</b> <i>k<sub>j</sub> = x<sub>j</sub>W<sub>K</sub></i>: what token <i>j</i> offers as a label
+  to be matched against queries.</li>
+  <li><b>Value</b> <i>v<sub>j</sub> = x<sub>j</sub>W<sub>V</sub></i>: the content that token <i>j</i>
+  actually passes on once it is selected.</li>
+</ul>
+<p>Separating “how to be found” (key) from “what to send” (value) means a token can be easy to match
+without having to send exactly the features that were used for matching. Stacking all tokens as rows
+gives the matrices <i>Q</i>, <i>K</i>, <i>V</i>, and the scaled dot-product attention is</p>
+<div class="eq">Attention(Q, K, V) = softmax<span style="font-style:normal">(</span>
+<span class="frac"><span>QK<sup>⊤</sup></span><span class="den">√<span style="text-decoration:overline">d<sub>k</sub></span></span></span><span style="font-style:normal">)</span>&nbsp;V.</div>
+<p>It is computed in four steps:</p>
+<ol>
+  <li><b>Similarity scores.</b> <i>S = QK<sup>⊤</sup></i>, so <i>S<sub>ij</sub> = q<sub>i</sub>·k<sub>j</sub></i>
+  measures how well the query of token <i>i</i> matches the key of token <i>j</i>. For <i>T</i> tokens this is a
+  <i>T × T</i> table, one row per query.</li>
+  <li><b>Scaling.</b> Divide by √<i>d<sub>k</sub></i>. If the components of <i>q</i> and <i>k</i> have zero mean
+  and unit variance, the dot product of two <i>d<sub>k</sub></i>-dimensional vectors has variance <i>d<sub>k</sub></i>.
+  Without scaling, large head sizes give very large scores, the softmax becomes almost one-hot and its
+  gradients vanish. Scaling keeps the scores at unit variance.</li>
+  <li><b>Attention weights.</b> Apply softmax to each row: <i>α<sub>ij</sub> = exp(S<sub>ij</sub>/√d<sub>k</sub>) /
+  Σ<sub>m</sub> exp(S<sub>im</sub>/√d<sub>k</sub>)</i>. Each row is now a probability distribution: the weights are
+  positive and sum to 1, and a larger score gives a larger share.</li>
+  <li><b>Combine the values.</b> The output for token <i>i</i> is the weighted average
+  <i>z<sub>i</sub> = Σ<sub>j</sub> α<sub>ij</sub> v<sub>j</sub></i>, i.e. the matrix product of the weight table with
+  <i>V</i>. Tokens with high weight contribute most of their value vector.</li>
+</ol>
+<p><i>Small example.</i> Suppose <i>d<sub>k</sub> = 4</i>, the query of “it” has scores 4 with the key of “cat”
+and 0 with the key of “mat”. After scaling by √4 = 2 the scores are 2 and 0, and softmax gives weights
+0.88 and 0.12. The new vector for “it” is 0.88·<i>v</i><sub>cat</sub> + 0.12·<i>v</i><sub>mat</sub>, so “it” now
+mostly carries information about the cat.</p>
+
+<h3>1b. Multi-head attention and masked attention</h3>
+<p><b>Why several heads.</b> One attention head produces one set of weights per token, i.e. it can focus on
+one kind of relationship at a time, and averaging over many tokens blurs different signals together.
+Multi-head attention runs <i>h</i> attention operations in parallel, each with its own
+<i>W<sub>Q</sub>, W<sub>K</sub>, W<sub>V</sub></i> on a smaller subspace (here <i>h</i> = 8 heads of size
+256/8 = 32). Different heads can specialise, for example one following the previous token, one linking a
+pronoun to its noun, one tracking the subject of the sentence. The head outputs are concatenated and mixed
+by an output projection. Because each head is smaller, the total cost is about the same as one large head.</p>
+<p><b>Masked attention.</b> In a decoder, token <i>i</i> may attend only to positions <i>j ≤ i</i>. Scores for
+future positions are set to −∞ before the softmax, so their weights become exactly 0. For the three tokens
+<code>I</code>, <code>like</code>, <code>cats</code>:</p>
+<table class="mask">
+  <tr><th>query \ key</th><th>I</th><th>like</th><th>cats</th><th style="text-align:left">can attend to</th></tr>
+  <tr><th>I</th><td class="yes">✓</td><td class="no">✗</td><td class="no">✗</td><td style="text-align:left">I</td></tr>
+  <tr><th>like</th><td class="yes">✓</td><td class="yes">✓</td><td class="no">✗</td><td style="text-align:left">I, like</td></tr>
+  <tr><th>cats</th><td class="yes">✓</td><td class="yes">✓</td><td class="yes">✓</td><td style="text-align:left">I, like, cats</td></tr>
+</table>
+<p><b>Why future tokens must be masked.</b> The model is trained to predict the next token at every position at
+once: the output at <code>I</code> must predict <code>like</code>, the output at <code>like</code> must predict
+<code>cats</code>. If position <code>I</code> could attend to <code>like</code>, it could simply copy the answer,
+the training loss would become trivially small, and the model would learn nothing about predicting. It would
+also fail at generation time, because then the future tokens do not exist yet. The causal mask makes the
+training situation match generation: each prediction uses only the tokens before it, while all positions of a
+sequence are still trained in parallel.</p>
+
+<h3>1c. Positional encoding and text generation</h3>
+<p><b>Why positional encoding is needed.</b> Self-attention treats its input as a set: the scores
+<i>q<sub>i</sub>·k<sub>j</sub></i> depend only on the token vectors, not on where the tokens are. If the input
+order is permuted, the outputs are permuted in the same way (apart from the causal mask, which only says
+“earlier”, not “how far”). Without position information, “the dog bit the man” and “the man bit the dog” would
+look the same. Positional encoding adds a vector that depends on the position to each token embedding, so the
+same word at different positions gets different representations and attention can use order and distance.
+Our model uses <i>learned</i> positional embeddings: a trainable table of 128 vectors, one per position,
+added to the token embeddings (the original Transformer used fixed sinusoids instead; Problem 3 tries rotary
+embeddings).</p>
+<p><b>How a decoder-only model generates text.</b></p>
+<ol>
+  <li>The prompt (e.g. “Once upon a time”) is turned into token IDs by the BPE tokenizer.</li>
+  <li>Each ID is mapped to its token embedding and its positional embedding is added.</li>
+  <li>The sequence passes through the stack of Transformer blocks (masked multi-head attention, FeedForward,
+  skip connections, LayerNorm). The output is one vector <i>h<sub>t</sub></i> per position.</li>
+  <li><b>Unembedding.</b> The final linear layer maps each <i>h<sub>t</sub></i> (256 numbers) to one score
+  (logit) per vocabulary entry, i.e. 512 scores: <i>logits = h<sub>t</sub>W<sub>U</sub></i>. A score is high when
+  <i>h<sub>t</sub></i> points in the same direction as that token’s output vector. In our model
+  <i>W<sub>U</sub></i> is tied to the token embedding matrix, so the model scores a candidate token by comparing
+  the hidden state with that token’s own embedding.</li>
+  <li>Only the scores at the <b>last</b> position are used, because that position has seen the whole context.
+  Softmax turns them into probabilities, and the next token is chosen (the most likely one, or a sample using
+  temperature and top-<i>k</i>).</li>
+  <li>The new token is appended to the input and steps 2–5 repeat. When the sequence is longer than the
+  maximum context (128 tokens), only the last 128 tokens are fed in. The loop stops after a fixed number of new
+  tokens, and the IDs are decoded back to text.</li>
+</ol>
+
+<!-- ===================================================================== -->
+<h2>Problem 2. Implementation</h2>
+<p>Only the five TODO regions of <code>model.py</code> were edited; the rest of the provided code and settings
+are unchanged. Each TODO was committed separately.</p>
+<ul>
+  <li><b>2a Masked multi-head attention.</b> For <i>q, k, v</i> of shape (B, heads, T, 32):
+  scores = <i>qk</i><sup>⊤</sup>/√32; positions where the causal mask is false are filled with −∞; softmax over
+  the key dimension; attention dropout; output = weights · <i>v</i>. No prebuilt attention function is used.</li>
+  <li><b>2b Transformer block.</b> Two Add &amp; Norm steps as in the lecture (Post-LN):
+  <code>x = ln_1(x + attn(x))</code>, then <code>x = ln_2(x + mlp(x))</code>.</li>
+  <li><b>2c GPT forward.</b> Token embeddings + positional embeddings, dropout, the 6 blocks in order, and
+  the final linear layer <code>lm_head</code> giving raw logits of shape (B, T, 512) (no softmax).</li>
+  <li><b>2d Loss.</b> <code>F.cross_entropy</code> between the flattened logits and the next-token targets
+  (mean over all B·T positions).</li>
+  <li><b>2e Generation.</b> Run the model on the cropped context, take the logits at the last position, choose a
+  token with the provided <code>select_next_token</code>, and append it with <code>torch.cat</code>.</li>
+</ul>
+<pre>scores = (q @ k.transpose(-2, -1)) / math.sqrt(self.head_dim)
+scores = scores.masked_fill(~mask, float("-inf"))
+weights = self.attn_dropout(F.softmax(scores, dim=-1))
+out = weights @ v</pre>
+<p><b>Tests.</b> All provided tests pass (<code>python -m unittest discover -s tests -v</code>): the five TODO
+tests (2a–2e), batch alignment, the parameter count / weight-tying check and the tokenizer round trip —
+<i>Ran 8 tests, OK</i>. The attention test confirms that changing future tokens does not change earlier
+outputs, and the parameter count is exactly 4,902,400.</p>
+
+<h2>Problem 2. Results</h2>
+<p>The model was trained with the provided command and settings (batch size 16, 5,000 steps, AdamW, lr 3e-4 with
+cosine decay, seed 2026) on an NVIDIA RTX 4060 Ti with Python 3.12 and PyTorch 2.14.1 (CUDA 12.6). Training took
+about 75 s. The best checkpoint by validation loss was the last one (step 5,000).</p>
+<table>
+  <tr><th>Model</th><th class="n">Validation PPL</th><th class="n">Test PPL</th><th class="n">Parameters</th></tr>
+  <tr><td>Baseline (Problem 2)</td><td class="n">8.177</td><td class="n">8.039</td><td class="n">4,902,400</td></tr>
+  <caption>Validation/test cross-entropy 2.101 / 2.084 nats per token (1.301 / 1.286 bits per byte).</caption>
+</table>
+<p>A PPL of about 8 means that, on average, the model is as uncertain as if it chose uniformly among about 8 of
+the 512 tokens, compared with PPL 512 for a uniform guess and about 563 for the untrained model. The validation
+PPL was still decreasing at step 5,000 (Figure 1, black curve), so the model is under-trained for this budget rather than
+overfitting. The test PPL is close to the validation PPL, so the checkpoint selection did not overfit the
+validation split.</p>
+<p><b>Generated example</b> (<code>python sample.py --checkpoint runs/baseline/best.pt --prompt "Once upon a time"</code>,
+default temperature 0.8, top-<i>k</i> 40, 128 new tokens):</p>
+<blockquote>Once upon a time there was a girl named Lily. She was always playing with her toys with her mommy. Every
+day she would take a mistake a pictures, and it looked at her foot.<br><br>One day, Lily saw a big ball in her
+best friend. She wanted to go find her trees, but she found it inside. She came out of the cat. She saw Timmy's
+picky in the ground. Spot looked for Ben.<br><br>"No,</blockquote>
+<p><b>What the model does well.</b> It has clearly learned the style of TinyStories: the typical opening
+(“there was a girl named Lily”), simple vocabulary, the “One day, …” turn, paragraph breaks and the start of a
+dialogue. Spelling is correct even though the model works on byte-level BPE pieces, and most short phrases are
+grammatical (“She wanted to go find her trees”).</p>
+<p><b>What it does not do well.</b> Meaning and coherence break down beyond a few words: “take a mistake a pictures”
+and “saw a big ball in her best friend” are ungrammatical or nonsensical, new characters (Timmy, Spot, Ben)
+appear without introduction, and there is no plot that connects the sentences. With 4.9M parameters,
+128 tokens of context and only about 10M training tokens, the model captures local statistics (which words
+follow which) much better than long-range structure and world knowledge.</p>
+
+<!-- ===================================================================== -->
+<h2>Problem 3. Further improvements (optional)</h2>
+<p><b>Setup.</b> All experiments use <code>model_refined.py</code> / <code>model_refined_config.py</code> and keep
+the data, the 512-token BPE tokenizer, context 128, batch size 16 and 5,000 steps fixed, so every model sees the
+same 10.24M training tokens (about 3 passes over the training split) and stays under 5M parameters.
+The refined model first reproduced the baseline exactly (val PPL 8.177). Model options (normalisation placement,
+position encoding, MLP type, sizes) are fields of <code>GPTConfig</code>; <code>scripts/run_variant.py</code>
+trains a variant by overriding them, and the overrides are stored in the checkpoint so the standard evaluation
+script rebuilds the same model. Training the baseline with three seeds gave 8.177 / 8.081 / 8.195, so
+differences under about 0.1 PPL are treated as noise and close calls were repeated with three seeds. Choices were
+made on validation PPL only; the test set was evaluated once, for the final model. Each experiment is a separate
+commit; every run is listed in <code>EXPERIMENTS.md</code>.</p>
+
+<table>
+  <tr><th>Step (cumulative, seed 2026)</th><th class="n">Val PPL</th><th class="n">Parameters</th></tr>
+  <tr><td>Baseline (Problem 2)</td><td class="n">8.177</td><td class="n">4,902,400</td></tr>
+  <tr><td>+ Pre-LN blocks</td><td class="n">6.859</td><td class="n">4,902,912</td></tr>
+  <tr><td>+ learning rate 2e-3, warmup 200</td><td class="n">5.408</td><td class="n">4,902,912</td></tr>
+  <tr><td>+ rotary position embedding (RoPE)</td><td class="n">5.216</td><td class="n">4,870,144</td></tr>
+  <tr><td>+ dropout 0</td><td class="n">5.051</td><td class="n">4,870,144</td></tr>
+  <tr><td><b>Post-LN again → final model</b></td><td class="n"><b>4.877</b></td><td class="n"><b>4,869,632</b></td></tr>
+  <tr><td>Final model, 3 seeds (2026 / 1 / 2)</td><td class="n">4.904 ± 0.028</td><td class="n">4,869,632</td></tr>
+  <caption>Final model: validation PPL 4.877 and <b>test PPL 4.844</b> (baseline 8.177 / 8.039), with 32,768 fewer parameters.</caption>
+</table>
+
+<figure>
+  <img src="figures/progression.png" alt="Validation PPL curves for each cumulative change">
+  <figcaption>Figure 1. Validation PPL during training for each cumulative change. The baseline (black) is still
+  improving at step 5,000.</figcaption>
+</figure>
+
+<h3>3.1 Pre-LN blocks</h3>
+<p><i>Why.</i> In the lecture’s Post-LN block, <code>x = LN(x + f(x))</code>, every residual path passes through a
+LayerNorm, so gradients reaching early layers are rescaled at every block, and Post-LN is known to need a careful
+learning-rate warmup. Pre-LN, <code>x = x + f(LN(x))</code> with one final LayerNorm (GPT-2), keeps an identity path
+through the network [4]. <i>Result.</i> At the baseline learning rate, val PPL fell from 8.177 to 6.859
+(+512 parameters for the final LayerNorm). Post-LN at lr 1e-3 collapsed to PPL ≈ 185 (about a unigram model)
+within 500 steps, while Pre-LN trained stably at every learning rate tried, up to 4e-3. Pre-LN was therefore adopted at this point;
+Section 3.5 revisits this decision.</p>
+
+<h3>3.2 Learning rate and warmup</h3>
+<p><i>Why.</i> The baseline curve was still falling at the end, so with a fixed number of steps a larger step size
+should reach a lower loss. <i>Result</i> (Pre-LN, warmup 50): lr 3e-4 / 6e-4 / 1e-3 / 2e-3 / 3e-3 / 4e-3 gave
+6.859 / 5.973 / 5.621 / 5.444 / 5.479 / 5.664. A longer warmup of 200 steps helped slightly
+(2e-3: 5.408; 3e-3: 5.455). Chosen: lr 2e-3, warmup 200 (<code>configs/refined.json</code>). This was the
+largest single gain.</p>
+
+<h3>3.3 Rotary position embedding (RoPE)</h3>
+<p><i>Why.</i> Learned absolute positions must learn a separate vector for each of the 128 positions, and attention
+has to infer distances from pairs of absolute vectors. RoPE [5] instead rotates each pair of query/key coordinates
+by an angle proportional to the position, so <i>q<sub>m</sub>·k<sub>n</sub></i> depends only on the offset
+<i>m − n</i>. It adds no parameters and removes the 128 × 256 position table. I implemented it inside attention
+(applied to <i>q</i> and <i>k</i> of every head) and checked that rotated dot products are equal for equal
+offsets and that vector norms are preserved. <i>Result.</i> Val PPL 5.408 → 5.216 with 32,768 fewer parameters.</p>
+
+<h3>3.4 Dropout</h3>
+<p><i>Why.</i> The model sees each training token only about 3 times and the training loss at the end
+(≈ 1.6) is close to the validation loss (ln 5.05 = 1.62), so there is no overfitting for dropout to prevent; it
+only adds noise and slows learning. <i>Result.</i> Dropout 0.1 / 0.05 / 0 gave 5.408 / 5.220 / 5.091 with learned
+positions, and 5.216 → 5.051 with RoPE.</p>
+
+<h3>3.5 Post-LN revisited: the collapse was a warmup problem</h3>
+<p>A leave-one-out check of the final recipe switched back to Post-LN and, unexpectedly, improved val PPL to 4.877.
+Repeated over three seeds, Post-LN gives 4.904 ± 0.028 against 5.015 ± 0.043 for Pre-LN, a gap of about three
+standard deviations. To find what had caused the earlier collapse, I changed one factor of the collapsed run at a
+time (Figure 2):</p>
+<table>
+  <tr><th>Post-LN run</th><th>Positions</th><th class="n">Dropout</th><th class="n">lr</th><th class="n">Warmup</th><th class="n">Val PPL</th></tr>
+  <tr><td>original run, seed 2026 / seed 1</td><td>learned</td><td class="n">0.1</td><td class="n">1e-3</td><td class="n">50</td><td class="n">140.6 / 182.7</td></tr>
+  <tr><td>longer warmup</td><td>learned</td><td class="n">0.1</td><td class="n">1e-3</td><td class="n">200</td><td class="n">5.475</td></tr>
+  <tr><td>longer warmup, higher lr</td><td>learned</td><td class="n">0.1</td><td class="n">2e-3</td><td class="n">200</td><td class="n">5.273</td></tr>
+  <tr><td>RoPE, dropout 0, short warmup</td><td>RoPE</td><td class="n">0</td><td class="n">2e-3</td><td class="n">50</td><td class="n">4.886</td></tr>
+  <tr><td>final model</td><td>RoPE</td><td class="n">0</td><td class="n">2e-3</td><td class="n">200</td><td class="n">4.877</td></tr>
+</table>
+<p>The collapse is reproducible across seeds and disappears as soon as the warmup is 200 steps, even for the
+baseline architecture. This matches the analysis of Xiong et al. [4]: Post-LN has large gradients near the output
+at initialisation, so a high learning rate without enough warmup destabilises it, whereas Pre-LN tolerates a short
+warmup. Once it trains stably, Post-LN reaches a lower loss here, in line with Liu et al. [6], who report that
+Post-LN often performs better than Pre-LN when it can be trained. With the same warmup, Post-LN also wins at the
+baseline architecture (5.273 vs 5.408). The lesson is that the first comparison was not fair: it compared the two
+designs at a warmup that suited only one of them. The final model therefore uses Post-LN.</p>
+<figure>
+  <img src="figures/postln_collapse.png" alt="Post-LN collapse with short warmup">
+  <figcaption>Figure 2. Baseline architecture at lr 1e-3 (log scale). Post-LN with 50 warmup steps collapses to
+  PPL ≈ 185 for both seeds; 200 warmup steps, or Pre-LN, train normally.</figcaption>
+</figure>
+
+<h3>3.6 Attempts that did not help</h3>
+<ul>
+  <li><b>SwiGLU FeedForward</b> [7], <code>W<sub>2</sub>(SiLU(W<sub>g</sub>x) ⊙ W<sub>u</sub>x)</code>, with hidden size 684
+  so that it has the same number of weights as the GELU MLP: 5.017 ± 0.010 vs 5.015 ± 0.043 (3 seeds, Pre-LN).
+  No gain at this scale; still available with <code>--set mlp=swiglu</code>.</li>
+  <li><b>Number of heads</b> (same parameters): 4 heads 5.038 ± 0.053 (3 seeds), 8 heads 5.015 ± 0.043,
+  16 heads 5.069. Heads of size 16 are too small; 4 and 8 tie. Kept 8.</li>
+  <li><b>Depth vs. width</b> under 5M parameters: 4×304, 5×272, 7×240 (3 seeds: 5.024 ± 0.065), 8×224 and
+  10×192 all gave 5.00–5.08, within noise of 6×256. Deeper models were slower (up to 140 s vs 88 s per run).
+  Kept 6×256.</li>
+</ul>
+
+<h3>3.7 Leave-one-out check and discussion</h3>
+<table>
+  <tr><th>Final model with one change (seed 2026)</th><th class="n">Val PPL</th><th class="n">Δ</th></tr>
+  <tr><td>Final model (Post-LN, RoPE, dropout 0, lr 2e-3, warmup 200)</td><td class="n">4.877</td><td class="n"></td></tr>
+  <tr><td>learned positions instead of RoPE</td><td class="n">4.946</td><td class="n">+0.07</td></tr>
+  <tr><td>Pre-LN instead of Post-LN</td><td class="n">5.051</td><td class="n">+0.17</td></tr>
+  <tr><td>dropout 0.1</td><td class="n">5.070</td><td class="n">+0.19</td></tr>
+  <tr><td>lr 3e-3</td><td class="n">4.949</td><td class="n">+0.07</td></tr>
+</table>
+<p>Removing any one of the kept changes makes the model worse. Most of the 40% reduction in PPL comes from training the model
+harder within the fixed budget (larger learning rate with adequate warmup, no dropout); the architectural changes
+add smaller but repeatable gains. A sample from the final model (same settings as before) is more fluent but still
+not fully coherent:</p>
+<blockquote>Once upon a time there was a girl called Daisy. Daisy was very happy and always made sure to always remember
+to smile on her face when she felt a little curious.<br><br>One day, Daisy had a show, she saw a beautiful fence. She
+picked it up and showed it to Daisy. …</blockquote>
+<p><i>Limitations.</i> Most comparisons use a single seed (close ones use three), and all conclusions hold for this
+small model and fixed 5,000-step budget; with longer training, dropout or a larger model could behave differently.</p>
+
+<!-- ===================================================================== -->
+<h2 class="pb">References</h2>
+<ol class="refs">
+  <li>CSED342 Artificial Intelligence, Transformer lecture slides, POSTECH, 2026.</li>
+  <li>A. Vaswani et al. Attention Is All You Need. NeurIPS, 2017.</li>
+  <li>A. Radford et al. Language Models are Unsupervised Multitask Learners. OpenAI, 2019.</li>
+  <li>R. Xiong et al. On Layer Normalization in the Transformer Architecture. ICML, 2020.</li>
+  <li>J. Su et al. RoFormer: Enhanced Transformer with Rotary Position Embedding. arXiv:2104.09864, 2021.</li>
+  <li>L. Liu et al. Understanding the Difficulty of Training Transformers. EMNLP, 2020.</li>
+  <li>N. Shazeer. GLU Variants Improve Transformer. arXiv:2002.05202, 2020.</li>
+  <li>R. Eldan and Y. Li. TinyStories: How Small Can Language Models Be and Still Speak Coherent English? arXiv:2305.07759, 2023.</li>
+</ol>
+<p style="font-size:9pt">Code: PyTorch only; no external code or pretrained weights were used. The experiment code,
+configurations, checkpoints (<code>runs/baseline/best.pt</code>, <code>runs/refinement/best.pt</code>) and the full
+experiment log (<code>EXPERIMENTS.md</code>) are in the repository.</p>
+
+</body>
+</html>
