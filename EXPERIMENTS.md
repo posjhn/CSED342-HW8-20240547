@@ -42,6 +42,10 @@ plus a final LayerNorm) keeps an identity residual path (Xiong et al., 2020).
 The Post-LN run at lr 1e-3 fell to PPL about 185 (near a unigram model) within
 500 steps and never recovered.
 
+Pre-LN was adopted at this point. Section 9 shows that this conclusion only
+held with the provided 50-step warmup: with a 200-step warmup Post-LN trains
+stably and ends up better, so the final model returns to Post-LN.
+
 ## 3. Learning rate and warmup (Pre-LN)
 
 The baseline validation PPL was still falling at step 5,000, so the model is
@@ -136,3 +140,80 @@ All shapes from 4 to 8 layers land within the seed noise of each other, so at
 this parameter count and token budget the shape matters much less than the
 training recipe. The 6 x 256 shape is kept (fewer parameters than 7 x 240 and
 faster to train).
+
+## 9. Post-LN revisited with a fair warmup (adopted)
+
+A leave-one-out check of the final recipe (Pre-LN, RoPE, dropout 0, lr 2e-3,
+warmup 200) switched the blocks back to Post-LN and, unexpectedly, improved
+validation PPL. Repeated with three seeds:
+
+| Run (RoPE, dropout 0, lr 2e-3, warmup 200) | Val PPL per seed | Mean ± sd | Params |
+| :--- | :--- | ---: | ---: |
+| Pre-LN | 5.051 / 4.967 / 5.028 | 5.015 ± 0.043 | 4,870,144 |
+| Post-LN | 4.877 / 4.932 / 4.902 | **4.904 ± 0.028** | 4,869,632 |
+
+The gap (0.11) is about three standard deviations, so it is not seed noise.
+To find what made Post-LN collapse in Section 2, the collapsed setting was
+changed one factor at a time:
+
+| Post-LN run | Positions | Dropout | lr | Warmup | Val PPL |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| Section 2 run (seed 2026) | learned | 0.1 | 1e-3 | 50 | 140.6 (collapsed) |
+| Same, seed 1 | learned | 0.1 | 1e-3 | 50 | 182.7 (collapsed) |
+| Longer warmup | learned | 0.1 | 1e-3 | 200 | 5.475 |
+| Longer warmup, higher lr | learned | 0.1 | 2e-3 | 200 | 5.273 |
+| Dropout 0 | learned | 0.0 | 2e-3 | 200 | 4.946 |
+| RoPE | RoPE | 0.1 | 2e-3 | 200 | 5.070 |
+| RoPE, dropout 0, short warmup | RoPE | 0.0 | 2e-3 | 50 | 4.886 |
+| RoPE, dropout 0, lr 3e-3 | RoPE | 0.0 | 3e-3 | 200 | 4.949 |
+
+The collapse is reproducible across seeds and disappears as soon as the warmup
+is 200 steps, even for the baseline architecture. This matches the known
+behaviour of Post-LN: at initialization its gradients near the output are large,
+so a high learning rate without enough warmup destabilizes training, while
+Pre-LN tolerates a short warmup (Xiong et al., 2020). Once training is stable,
+Post-LN reaches a lower loss here, in line with reports that Post-LN tends to
+perform better than Pre-LN when it can be trained (Liu et al., 2020).
+
+With the same fair warmup the comparison at the baseline architecture also
+favours Post-LN (5.273 vs 5.408 for Pre-LN, learned positions, dropout 0.1).
+The final model therefore uses Post-LN.
+
+## 10. Leave-one-out check of the final model
+
+Final recipe: Post-LN, RoPE, dropout 0, GELU MLP, 6 layers x 256, 8 heads,
+lr 2e-3, warmup 200 (`model_refined_config.py`, `configs/refined.json`).
+Each row changes one thing (seed 2026):
+
+| Run | Val PPL | Change vs final |
+| :--- | ---: | ---: |
+| Final model | **4.877** | |
+| Learned positions instead of RoPE | 4.946 | +0.07 |
+| Dropout 0.1 | 5.070 | +0.19 |
+| Pre-LN | 5.051 | +0.17 |
+| lr 3e-3 | 4.949 | +0.07 |
+| Pre-LN and lr 3e-4 (two changes) | 5.710 | +0.83 |
+
+## Summary
+
+| Step | Val PPL | Params |
+| :--- | ---: | ---: |
+| Baseline (Problem 2) | 8.177 | 4,902,400 |
+| + Pre-LN | 6.859 | 4,902,912 |
+| + lr 2e-3, warmup 200 | 5.408 | 4,902,912 |
+| + RoPE | 5.216 | 4,870,144 |
+| + dropout 0 | 5.051 | 4,870,144 |
+| Post-LN again (final) | **4.877** (test 4.844) | 4,869,632 |
+
+Most of the improvement comes from training the model harder within the fixed
+budget (learning rate, warmup and no dropout); the architectural changes (RoPE,
+norm placement) add a smaller but repeatable gain. SwiGLU, the head count and
+the depth/width trade-off made no difference beyond seed noise.
+
+## References
+
+- R. Xiong et al. On Layer Normalization in the Transformer Architecture. ICML 2020.
+- L. Liu et al. Understanding the Difficulty of Training Transformers. EMNLP 2020.
+- J. Su et al. RoFormer: Enhanced Transformer with Rotary Position Embedding. 2021.
+- N. Shazeer. GLU Variants Improve Transformer. 2020.
+- A. Radford et al. Language Models are Unsupervised Multitask Learners. 2019.

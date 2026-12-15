@@ -16,7 +16,7 @@ class GPTConfig:
     n_embd: int = 256
     dropout: float = 0.0
     # "post": Add & Norm as in the lecture (baseline); "pre": GPT-2 style Pre-LN.
-    norm: str = "pre"
+    norm: str = "post"
     # "learned": absolute position table (baseline); "rope": rotary embeddings in attention.
     pos_encoding: str = "rope"
     rope_base: float = 10000.0
